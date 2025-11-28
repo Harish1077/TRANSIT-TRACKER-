@@ -1,0 +1,50 @@
+/* General Colors */
+.bg-cream {
+  background-color: #f9faf6;
+}
+.text-primary {
+  color: #146C76;
+}
+.bg-primary {
+  background-color: #146C76;
+}
+
+/* Map View Container - THE FIX */
+#mapview {
+  min-height: 500px;
+  width: 100%;
+  z-index: 1;       /* Ensures map stays interactive */
+  position: relative;
+}
+
+/* Sidebar & Navigation */
+.sidebar-active {
+  background: #f0fdf4;
+  font-weight: bold;
+}
+
+/* Card Styles */
+.search-result-card {
+  transition: box-shadow 0.2s, background 0.2s;
+  box-shadow: 0 2px 8px rgba(20, 108, 118, 0.12);
+}
+
+.search-result-card:hover,
+.search-result-card:focus {
+  background: #f0fdf4;
+  box-shadow: 0 4px 16px rgba(20, 108, 118, 0.20);
+}
+
+/* Timeline / Route Details */
+.stop-indicator {
+  width: 0.75rem;
+  height: 0.75rem;
+  background: #146C76;
+  border-radius: 50%;
+}
+
+.stop-line {
+  width: 2px;
+  height: 1.5rem;
+  background: #e5e7eb;
+}

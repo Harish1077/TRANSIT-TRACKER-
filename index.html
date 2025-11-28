@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Transit Tracker Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
+  <style>
+    /* Custom Styles */
+    .bg-cream { background-color: #f9faf6;}
+    .text-primary { color: #146C76;}
+    .bg-primary { background-color: #146C76;}
+    #mapview { min-height: 400px; z-index: 1; } /* Added z-index to ensure map stays reachable */
+    .sidebar-active { background: #f0fdf4; font-weight: bold;}
+    .search-result-card {
+      transition: box-shadow 0.2s, background 0.2s;
+      box-shadow: 0 2px 8px rgba(20, 108, 118, 0.12);
+    }
+    .search-result-card:hover, .search-result-card:focus {
+      background: #f0fdf4;
+      box-shadow: 0 4px 16px rgba(20, 108, 118, 0.20);
+    }
+    .stop-indicator {
+      width: 0.75rem; height: 0.75rem; background: #146C76; border-radius: 50%;
+    }
+    .stop-line {/
+      width: 2px; height: 1.5rem; background: #e5e7eb;
+    }
+  </style>
+</head>
+<body class="bg-cream font-sans">
+<div class="flex min-h-screen">
+  <aside class="w-64 bg-white shadow flex flex-col">
+    <div class="flex items-center gap-2 p-6 text-xl font-bold text-primary">
+      <span class="material-icons-outlined text-3xl">directions_bus</span> Transit Tracker
+    </div>
+    <nav class="flex-grow">
+      <ul id="sidebarNav" class="p-2 space-y-2 text-gray-700 cursor-pointer">
+        <li data-tab="home" class="flex items-center gap-3 p-2 rounded sidebar-active">
+          <span class="material-icons-outlined">home</span> Home
+        </li>
+        <li data-tab="map" class="flex items-center gap-3 p-2 rounded">
+          <span class="material-icons-outlined">map</span> Map View
+        </li>
+        <li data-tab="routes" class="flex items-center gap-3 p-2 rounded">
+          <span class="material-icons-outlined">list</span> All Routes
+        </li>
+        <li data-tab="buses" class="flex items-center gap-3 p-2 rounded">
+          <span class="material-icons-outlined">commute</span> Active Buses
+        </li>
+        <li data-tab="guide" class="flex items-center gap-3 p-2 rounded">
+          <span class="material-icons-outlined">info</span> Project Guide
+        </li>
+      </ul>
+    </nav>
+  </aside>
+  <main class="flex-1 bg-cream">
+    <header class="bg-white shadow rounded-xl mt-2 mb-6 mx-2 px-6 py-3 flex items-center" style="min-height:68px;">
+      <div class="flex items-center gap-3 flex-shrink-0">
+        <span class="material-icons-outlined text-[2rem] text-primary">directions_bus</span>
+        <span class="text-xl font-bold text-primary"></span>
+      </div>
+      <div class="flex-1 flex justify-center">
+        <div class="w-full max-w-xl flex items-center bg-[#fafcf6] border border-gray-200 rounded-xl px-4 py-2">
+          <span class="material-icons-outlined text-gray-400 mr-2">search</span>
+          <input
+            id="globalSearch"
+            type="text"
+            placeholder="Search routes, buses, or destinations..."
+            class="w-full border-none outline-none bg-transparent text-gray-700 text-base"
+          />
+        </div>
+      </div>
+      <button class="ml-6 bg-gray-100 hover:bg-gray-200 transition-all rounded-xl p-3 text-xl">
+        <span class="material-icons-outlined text-primary">settings</span>
+      </button>
+    </header>
+    <section id="homeTab">
+      <div id="searchResults" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 mb-8"></div>
+      <h1 class="text-3xl text-primary font-bold text-center mb-2">Track Your Bus in Real-Time</h1>
+      <p class="text-center text-gray-600 mb-8">Get live updates on bus locations and estimated arrival times</p>
+      <div class="flex gap-4 justify-center mb-6">
+        <input type="text" id="routeInput" class="border p-2 rounded" placeholder="e.g., 101">
+        <input type="text" id="fromInput" class="border p-2 rounded" placeholder="From">
+        <input type="text" id="toInput" class="border p-2 rounded" placeholder="To">
+        <button id="routeSearchBtn" class="bg-primary text-white px-4 py-2 rounded">Search Routes</button>
+      </div>
+      <div class="flex gap-8 justify-center mb-8">
+        <div class="bg-white shadow rounded p-4 flex items-center gap-4 w-1/4">
+          <span class="material-icons-outlined text-4xl text-primary bg-blue-100 p-2 rounded">directions_bus</span>
+          <div>
+            <p class="text-2xl font-bold" id="activeBusesStat"></p>
+            <p class="text-sm">Active Buses</p>
+          </div>
+        </div>
+        <div class="bg-white shadow rounded p-4 flex items-center gap-4 w-1/4">
+          <span class="material-icons-outlined text-4xl text-green-600 bg-green-100 p-2 rounded">check</span>
+          <div>
+            <p class="text-2xl font-bold" id="activeRoutesStat"></p>
+            <p class="text-sm">Active Routes</p>
+          </div>
+        </div>
+        <div class="bg-white shadow rounded p-4 flex items-center gap-4 w-1/4">
+          <span class="material-icons-outlined text-4xl text-yellow-600 bg-yellow-100 p-2 rounded">schedule</span>
+          <div>
+            <p class="text-2xl font-bold" id="avgWaitStat"></p>
+            <p class="text-sm">Avg Wait (min)</p>
+          </div>
+        </div>
+      </div>
+      <h2 class="text-xl font-semibold mt-6 mb-3">Featured Routes</h2>
+      <div id="featuredRoutes" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+      <div class="flex gap-4 justify-center mt-8">
+        <div class="bg-white rounded shadow p-4">
+          <p class="text-green-700 font-bold">On Time: <span id="onTimeCount"></span> buses</p>
+        </div>
+        <div class="bg-white rounded shadow p-4">
+          <p class="text-yellow-700 font-bold">Delayed: <span id="delayedCount"></span> buses</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="mapTab" class="hidden">
+      <h1 class="text-2xl font-bold mb-4 text-primary">Live Map View</h1>
+      <div id="mapview" class="rounded shadow border h-[500px] w-full relative z-0"></div>
+      <div id="mapRouteMeta" class="mt-6"></div>
+    </section>
+
+    <section id="routesTab" class="hidden">
+      <h1 class="text-2xl font-bold mb-4 text-primary">All Routes</h1>
+      <div id="allRoutesList" class="grid grid-cols-1 gap-6"></div>
+    </section>
+
+    <section id="busesTab" class="hidden">
+      <h1 class="text-2xl font-bold mb-4 text-primary">Active Buses</h1>
+      <div id="activeBusesList" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+    </section>
+    
+    <section id="guideTab" class="hidden">
+      <h1 class="text-2xl font-bold mb-4 text-primary">Project Guide</h1>
+      <div class="bg-white p-6 rounded shadow">
+        <p>This section would contain documentation about the project.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+// --- DATA SIMULATION ---
+const routes = [
+  { id: 101, name: "City Center to Railway Station", from: "Central Market", to: "Railway Station", km: 12.5, min: 45, buses: [1,2,3], status: "delayed", stops: [
+    {name:"Central Market",lat:31.9220,lng:75.5505},
+    {name:"Main Street Junction",lat:31.9240,lng:75.5480},
+    {name:"Hospital Road",lat:31.9280,lng:75.5420},
+    {name:"City Park",lat:31.9310,lng:75.5350},
+    {name:"University Gate",lat:31.9350,lng:75.5280},
+    {name:"Sports Complex",lat:31.9380,lng:75.5200},
+    {name:"Railway Station",lat:31.9420,lng:75.5120}
+  ]},
+  { id: 102, name: "Airport Express", from: "City Center", to: "Airport Terminal", km: 28, min: 60, buses: [4,5], status: "on-time", stops: [
+    {name:"City Center",lat:31.9220,lng:75.5505},
+    {name:"North Bypass",lat:31.9500,lng:75.5400},
+    {name:"Industrial Area",lat:31.9650,lng:75.5350},
+    {name:"Airport Road Junction",lat:31.9800,lng:75.5200},
+    {name:"Airport Terminal",lat:32.0000,lng:75.5000}
+  ]},
+  { id: 103, name: "Residential to Market", from:"Residential Complex A",to:"Central Market", km:8.5, min:30, buses:[6,7], status:"delayed", stops:[
+    {name:"Residential Complex A",lat:31.8800,lng:75.5800},
+    {name:"School Road",lat:31.8900,lng:75.5700},
+    {name:"Police Station",lat:31.9000,lng:75.5600},
+    {name:"Central Market",lat:31.9220,lng:75.5505}
+  ]},
+  { id: 104, name: "Shopping Circuit", from:"Central Market",to:"Shopping Mall", km:6.2, min:25, buses:[8,9], status:"delayed", stops:[
+    {name:"Central Market",lat:31.9220,lng:75.5505},
+    {name:"Shopping Mall",lat:31.9300,lng:75.5400}
+  ]}
+];
+
+let buses = [
+  { id: 1001, route:101, curr:6, status:"on-time", passengers:11, capacity:50 },
+  { id: 1002, route:101, curr:1, status:"on-time", passengers:5, capacity:50 },
+  { id: 1003, route:101, curr:5, status:"on-time", passengers:10, capacity:50 },
+  { id: 2001, route:102, curr:1, status:"on-time", passengers:11, capacity:60 },
+  { id: 2002, route:102, curr:2, status:"delayed", passengers:8, capacity:60 },
+  { id: 3001, route:103, curr:3, status:"delayed", passengers:13, capacity:45 },
+];
+
+// --- DOM & TABS LOGIC ---
+const tabs = {
+  "home": document.getElementById('homeTab'),
+  "map": document.getElementById('mapTab'),
+  "routes": document.getElementById('routesTab'),
+  "buses": document.getElementById('busesTab'),
+  "guide": document.getElementById('guideTab')
+};
+
+let selectedRouteId = null;
+
+// Persistent Leaflet map and layer groups so the map does not disappear
+let leafletMap = null;
+let stopsLayer = null;
+let busLayerGroup = null;
+
+document.querySelectorAll("#sidebarNav li").forEach(el=>{
+  el.onclick = () => {
+    Object.values(tabs).forEach(t => t.classList.add('hidden'));
+    document.querySelectorAll('#sidebarNav li').forEach(li => li.classList.remove('sidebar-active'));
+    el.classList.add('sidebar-active');
+    tabs[el.dataset.tab].classList.remove('hidden');
+    
+    // FIX: RENDER MAP & FORCE RESIZE WHEN TAB IS SWITCHED
+    if (el.dataset.tab === 'map') {
+      renderMapView();
+      // Leaflet needs to know its container size changed from 'display:none'
+      setTimeout(() => {
+        if (leafletMap) {
+           leafletMap.invalidateSize();
+        }
+      }, 100); 
+    }
+    
+    if (el.dataset.tab === 'routes') renderAllRoutes();
+    if (el.dataset.tab === 'buses') renderActiveBuses();
+    if (el.dataset.tab === 'home') renderFeaturedRoutes();
+  };
+});
+
+// --- FEATURED CARDS ---
+function renderFeaturedRoutes() {
+  let html = "";
+  routes.forEach(r=>{
+    let statusTag = r.status === "delayed"
+      ? `<span class="bg-yellow-100 text-yellow-800 px-2 py-1 rounded-full text-sm">Delayed</span>`
+      : `<span class="bg-green-100 text-green-700 px-2 py-1 rounded-full text-sm">On Time</span>`;
+    html += `<div tabindex="0" class="bg-white shadow rounded p-6 search-result-card mb-3 cursor-pointer transition-all">
+      <div class="flex items-center justify-between mb-2">
+        <span class="bg-primary text-white px-3 py-1 rounded-full font-bold">${r.id}</span>
+        ${statusTag}
+      </div>
+      <div class="font-bold mb-1 text-xl">${r.name}</div>
+      <div class="text-md text-gray-600 mb-2">${r.from} → ${r.to}</div>
+      <div class="flex gap-3 text-gray-600 text-md">
+        <span class="flex items-center gap-1"><span class="material-icons-outlined text-lg">straighten</span>${r.km} km</span>
+        <span class="flex items-center gap-1"><span class="material-icons-outlined text-lg">schedule</span>${r.min} min</span>
+        <span class="flex items-center gap-1"><span class="material-icons-outlined text-lg">directions_bus</span>${r.buses.length} buses</span>
+      </div>
+    </div>`;
+  });
+  document.getElementById("featuredRoutes").innerHTML = html;
+}
+
+// --- DASHBOARD STATS ---
+function renderDashboardStats() {
+  document.getElementById("activeBusesStat").innerText = buses.length;
+  document.getElementById("activeRoutesStat").innerText = routes.length;
+  document.getElementById("avgWaitStat").innerText = Math.round(6 + Math.random()*2); // demo
+  let onTime = buses.filter(b=>b.status==="on-time").length;
+  let delayed = buses.filter(b=>b.status==="delayed").length;
+  document.getElementById("onTimeCount").innerText = onTime;
+  document.getElementById("delayedCount").innerText = delayed;
+}
+
+// --- SEARCH LOGIC ---
+document.getElementById('globalSearch').addEventListener('keydown', function(e){
+  if(e.key==="Enter"){searchFunc();}
+});
+function searchFunc(){
+  let query = document.getElementById('globalSearch').value.trim().toLowerCase();
+  let results = [];
+  if (query === "") {document.getElementById('searchResults').innerHTML = "";return;}
+  
+  let busResults = buses.filter(bus =>
+    bus.id.toString().toLowerCase().includes(query) ||
+    routes.find(r => r.id === bus.route).name.toLowerCase().includes(query)
+  );
+  let routeResults = routes.filter(route =>
+    route.id.toString().includes(query) || route.name.toLowerCase().includes(query)
+  );
+  
+  results = [
+    ...busResults.map(bus => {
+      let route = routes.find(r=>r.id===bus.route);
+      return `<div tabindex="0" class="bg-white rounded search-result-card p-4 mb-2">
+        <div class="font-bold mb-1">Bus ${bus.id}</div>
+        <div class="text-xs">Route: <span class="font-semibold">${route.id} - ${route.name}</span></div>
+        <div class="flex gap-4 mt-2 text-sm">
+          <span>Status: <span class="${bus.status==='on-time'?'text-green-700':'text-yellow-600'}">${bus.status}</span></span>
+          <span>Passengers: <span>${bus.passengers}/${bus.capacity}</span></span>
+        </div>
+        <div class="text-xs mt-2">Current Stop: ${route.stops[bus.curr].name}</div>
+        <div class="text-xs">Emptiness: ${(bus.capacity-bus.passengers)} seats (${Math.round(100-(bus.passengers/bus.capacity)*100)}%) free</div>
+      </div>`;
+    }),
+    ...routeResults.map(route => {
+      return `<div tabindex="0" class="bg-white rounded search-result-card p-4 mb-2">
+        <div class="flex items-center justify-between mb-2">
+          <span class="bg-primary text-white px-3 py-1 rounded-full font-bold">${route.id}</span>
+          <span class="${route.status === 'delayed' ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-700'} px-2 py-1 rounded-full text-sm">
+            ${route.status === "delayed" ? "Delayed" : "On Time"}
+          </span>
+        </div>
+        <div class="font-bold mb-1">${route.name}</div>
+        <div class="text-xs text-gray-600 mb-2">${route.from} → ${route.to}</div>
+        <div class="flex gap-3 text-gray-600 text-xs">
+          <span>${route.km} km</span>
+          <span>${route.min} min</span>
+          <span>${route.buses.length} buses</span>
+        </div>
+      </div>`;
+    })
+  ];
+  
+  document.getElementById('searchResults').innerHTML = results.length
+    ? results.join("")
+    : '<div class="bg-white rounded p-6 text-red-600 search-result-card">No matching buses or routes found!</div>';
+}
+document.getElementById('searchBtn')?.addEventListener('click',searchFunc);
+
+// --- RENDER ALL ROUTES ---
+function renderAllRoutes() {
+  let html = '';
+  routes.forEach(route => {
+    html += `<div class="bg-white shadow rounded p-4 mb-4 search-result-card cursor-pointer" onclick="showRouteDetails(${route.id})">
+      <div class="flex items-center justify-between mb-2">
+        <span class="bg-primary text-white px-3 py-1 rounded-full font-bold">${route.id}</span>
+        <span class="flex items-center gap-1 px-2 py-1 rounded-full text-sm ${route.status === 'delayed' ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700'}">
+          ${route.status === "delayed" ? '<span class="material-icons-outlined text-sm">fiber_manual_record</span> Delayed' : '<span class="material-icons-outlined text-sm">fiber_manual_record</span> On Time'}
+        </span>
+      </div>
+      <div class="font-bold text-xl mb-1">${route.name}</div>
+      <div class="text-sm text-gray-600 mb-2">${route.from} &rarr; ${route.to}</div>
+      <div class="flex gap-6 text-gray-600 text-xs mb-2">
+        <span>${route.km} km</span>
+        <span>${route.min} min</span>
+        <span>${route.buses.length} buses active</span>
+        <span>${route.stops.length} stops</span>
+      </div>
+    </div>`;
+    if (selectedRouteId === route.id) {
+      html += renderRouteDetailsPanel(route);
+    }
+  });
+  document.getElementById("allRoutesList").innerHTML = html;
+}
+
+function showRouteDetails(routeId) {
+  selectedRouteId = routeId;
+  renderAllRoutes();
+}
+window.showRouteDetails = showRouteDetails;
+
+function renderRouteDetailsPanel(route) {
+  let activeBuses = buses.filter(bus => bus.route === route.id);
+  let startStop = route.stops[0].name;
+  let endStop = route.stops[route.stops.length-1].name;
+  
+  let stopsHTML = route.stops.map((stop,i) => {
+    let busesHere = activeBuses.filter(bus=>bus.curr===i);
+    let eta = i*3;
+    return `<div class="flex items-center gap-4 py-2">
+      <div class="flex flex-col items-center">
+        <div class="stop-indicator"></div>
+        ${i<route.stops.length-1?'<div class="stop-line"></div>':''}
+      </div>
+      <div class="flex-1 font-semibold text-lg">${stop.name}</div>
+      <div class="text-sm text-gray-600">${busesHere.length>0
+        ? `<span class="material-icons-outlined text-blue-700 align-middle">directions_bus</span> <span class="font-medium text-blue-700">${busesHere.length} bus(es) here</span>`
+        : 'No bus scheduled'}</div>
+      <div class="text-sm text-gray-500">${eta} min</div>
+    </div>`;
+  }).join('');
+  
+  return `<div class="bg-white border rounded-lg shadow p-6 mb-8">
+    <div class="flex flex-wrap justify-between text-primary mb-4 text-lg font-semibold">
+      <div>Start Stop<br><span class="font-bold text-2xl text-primary">${startStop}</span></div>
+      <div>End Stop<br><span class="font-bold text-2xl text-primary">${endStop}</span></div>
+      <div>Total Distance<br><span class="font-bold text-2xl text-primary">${route.km} km</span></div>
+      <div>Journey Time<br><span class="font-bold text-2xl text-primary">${route.min} min</span></div>
+      <div>Total Stops<br><span class="font-bold text-2xl text-primary">${route.stops.length}</span></div>
+      <div>Active Buses<br><span class="font-bold text-2xl text-primary">${activeBuses.length}</span></div>
+    </div>
+    <h3 class="text-lg font-bold text-primary mb-2">All Stops</h3>
+    <div class="border-l-2 border-primary pl-4">
+      ${stopsHTML}
+    </div>
+  </div>`;
+}
+
+// --- ACTIVE BUSES CARD RENDER ---
+function renderActiveBuses() {
+  let html = '';
+  buses.forEach(bus => {
+    let route = routes.find(r=>r.id===bus.route);
+    let stop = route.stops[bus.curr] ? route.stops[bus.curr].name : "-";
+    let lastUpdated = "just now"; 
+    let percent = Math.round((bus.passengers / bus.capacity)*100);
+    let statusBadge = bus.status === "delayed"
+      ? `<span class="bg-orange-100 text-orange-700 px-4 py-1 rounded-full text-sm font-semibold flex items-center gap-2 float-right"><span class="material-icons-outlined text-base">fiber_manual_record</span>Delayed</span>`
+      : `<span class="bg-green-100 text-green-700 px-4 py-1 rounded-full text-sm font-semibold flex items-center gap-2 float-right"><span class="material-icons-outlined text-base">fiber_manual_record</span>On Time</span>`
+    
+    html += `<div class="bg-white shadow rounded-lg p-7 mb-3 flex flex-col relative" style="min-width:320px;">
+      <div class="flex flex-row items-baseline mb-2">
+        <span class="text-xl font-bold mr-2">Bus ${bus.id}</span>
+        <div class="ml-auto">${statusBadge}</div>
+      </div>
+      <div class="mb-4">
+        <div class="flex justify-between items-center mb-1">
+          <span class="bg-gray-200 px-3 py-1 rounded-full font-semibold text-gray-700 text-sm">Route ${route.id}</span>
+        </div>
+        <div class="grid grid-cols-2 mt-2 text-base">
+          <span class="text-gray-700">Current Stop:</span>
+          <span class="font-bold text-right">${stop}</span>
+          <span class="text-gray-700">Speed:</span>
+          <span class="font-bold text-right">${25 + Math.floor(Math.random()*20)} km/h</span>
+          <span class="text-gray-700">Passengers:</span>
+          <span class="font-bold text-right">${bus.passengers}/${bus.capacity}</span>
+          <span class="text-gray-700">Updated:</span>
+          <span class="font-bold text-right">${lastUpdated}</span>
+        </div>
+      </div>
+      <div>Capacity: ${percent}%</div>
+      <div class="w-full h-2 rounded bg-gray-200 mt-1">
+        <div class="bg-primary h-2 rounded" style="width:${percent}%"></div>
+      </div>
+    </div>`;
+  });
+  document.getElementById('activeBusesList').innerHTML = html;
+}
+
+// --- MAP RENDERING (THE FIX IS HERE) ---
+function renderMapView() {
+  // Initialize map ONLY if not already initialized
+  if (!leafletMap) {
+    document.getElementById('mapview').innerHTML = "";
+    leafletMap = L.map('mapview').setView([31.9220, 75.5505], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '© OpenStreetMap'
+    }).addTo(leafletMap);
+    
+    stopsLayer = L.layerGroup().addTo(leafletMap);
+    busLayerGroup = L.layerGroup().addTo(leafletMap);
+    
+    // Add stops markers (static)
+    routes.forEach(route=>{
+      route.stops.forEach(stp=>{
+        L.marker([stp.lat, stp.lng]).addTo(stopsLayer).bindPopup(`${stp.name}`);
+      });
+    });
+  }
+
+  // Update bus markers (dynamic)
+  if (busLayerGroup) busLayerGroup.clearLayers();
+  buses.forEach(bus=>{
+    let route = routes.find(r=>r.id===bus.route);
+    let stop = route.stops[bus.curr];
+    let busIcon = L.icon({
+      iconUrl: "https://cdn-icons-png.flaticon.com/512/61/61262.png",
+      iconSize: [30,30]
+    });
+    let emptySeats = bus.capacity - bus.passengers;
+    let emptiness = Math.round(100 - (emptySeats / bus.capacity) * 100);
+    let popupHTML = `
+      <strong>Bus ${bus.id}</strong><br>
+      Route: ${route.id} - ${route.name}<br>
+      Status: <span class="${bus.status==='on-time' ? 'text-green-700':'text-yellow-800'} font-semibold">${bus.status}</span><br>
+      Passengers: <strong>${bus.passengers}</strong> / ${bus.capacity} <br>
+      Emptiness: <strong>${emptySeats}</strong> seats free (${100-emptiness}%)<br>
+      Current Stop: ${stop.name}<br>
+    `;
+    L.marker([stop.lat, stop.lng], {icon:busIcon}).addTo(busLayerGroup).bindPopup(popupHTML);
+  });
+
+  document.getElementById('mapRouteMeta').innerHTML =
+    `<div class="mt-4 mb-2 font-semibold">Total Active Buses: ${buses.length}, On Time: ${buses.filter(b=>b.status==='on-time').length}, Delayed: ${buses.filter(b=>b.status==='delayed').length}</div>`;
+}
+
+// --- SIMULATION LOOP ---
+function simulate() {
+  buses.forEach(bus=>{
+    let route = routes.find(r=>r.id===bus.route);
+    bus.curr = (bus.curr+1)%route.stops.length;
+    bus.status = Math.random()>0.8?"delayed":"on-time";
+    bus.passengers = Math.min(Math.max(bus.passengers+(Math.random()>0.5?1:-1),0),bus.capacity);
+  });
+  
+  renderDashboardStats();
+  if (!tabs.home.classList.contains('hidden')) {renderFeaturedRoutes(); renderDashboardStats();}
+  if (!tabs.routes.classList.contains('hidden')) renderAllRoutes();
+  if (!tabs.buses.classList.contains('hidden')) renderActiveBuses();
+  // Render map if visible
+  if (!tabs.map.classList.contains('hidden')) {
+    renderMapView();
+  }
+}
+
+// Initial Renders
+renderDashboardStats();
+renderFeaturedRoutes();
+renderAllRoutes();
+renderActiveBuses();
+// Start Loop
+setInterval(simulate, 5000);
+</script>
+</body>
+</html>
